@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    />
+    <title>PayloadShift · Webhook JSON diff for n8n</title>
+    <meta
+      name="description"
+      content="Compare two JSON payloads and flag missing fields, type changes and affected n8n references. Runs locally."
+    />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: #f6f7f2;
+        color: #142f2a;
+        margin: 0;
+        font:
+          15px/1.5 Arial,
+          sans-serif;
+      }
+      main,
+      header,
+      footer {
+        max-width: 1070px;
+        margin: auto;
+        width: 92%;
+      }
+      header,
+      footer,
+      .row,
+      nav,
+      label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      header {
+        padding: 21px 0;
+        border-bottom: 1px solid #ccd6ce;
+      }
+      strong {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 22px;
+        letter-spacing: -1px;
+      }
+      a {
+        color: #135548;
+        font-weight: bold;
+        text-underline-offset: 4px;
+      }
+      h1 {
+        font-size: clamp(32px, 5vw, 55px);
+        letter-spacing: -0.055em;
+        margin: 0;
+        line-height: 1.1;
+      }
+      p {
+        color: #49635d;
+        margin: 8px 0 0;
+      }
+      .intro {
+        margin: 36px 0 25px;
+      }
+      .intro p {
+        font-size: 17px;
+      }
+      .inputs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+      }
+      section {
+        background: white;
+        border-radius: 14px;
+        border: 1px solid #d5ded6;
+        overflow: hidden;
+        min-width: 0;
+      }
+      label {
+        padding: 10px 16px;
+        font-weight: bold;
+      }
+      button {
+        font: 600 14px Arial;
+        border: 1px solid #cdd9d1;
+        background: white;
+        color: #154437;
+        border-radius: 8px;
+        padding: 10px 14px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #d6f6e4;
+      }
+      button:focus-visible,
+      a:focus-visible,
+      textarea:focus-visible {
+        outline: 3px solid #439779;
+        outline-offset: -3px;
+      }
+      textarea,
+      code,
+      small {
+        font:
+          14px/1.55 ui-monospace,
+          Consolas,
+          monospace;
+      }
+      textarea {
+        width: 100%;
+        height: 212px;
+        background: #112d2b;
+        color: #dbf6e7;
+        border: none;
+        resize: vertical;
+        display: block;
+        padding: 15px 18px;
+        tab-size: 2;
+      }
+      textarea::placeholder {
+        color: #9dbdaf;
+      }
+      small {
+        font-size: 12px;
+      }
+      details {
+        margin: 15px 0;
+      }
+      summary {
+        cursor: pointer;
+        color: #235548;
+        font-weight: bold;
+      }
+      #expr {
+        margin-top: 10px;
+        height: 68px;
+        border-radius: 8px;
+      }
+      nav {
+        justify-content: flex-start;
+        gap: 8px;
+      }
+      #run {
+        background: #11604d;
+        color: white;
+        border-color: #11604d;
+        padding: 13px 20px;
+      }
+      #run:hover {
+        background: #153a31;
+      }
+      #error {
+        color: #a02a16;
+        margin: 10px 0;
+      }
+      #output {
+        margin: 22px 0;
+      }
+      .row {
+        padding: 16px 18px;
+      }
+      h2 {
+        margin: 0;
+        font-size: 21px;
+        letter-spacing: -0.6px;
+      }
+      .change {
+        display: grid;
+        align-items: center;
+        grid-template-columns: 145px 1.6fr 1fr 110px;
+        gap: 12px;
+        border-top: 1px solid #e4ebe5;
+        padding: 14px 18px;
+        overflow-wrap: anywhere;
+      }
+      .change b {
+        color: #136146;
+        background: #def6ea;
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 13px;
+        width: fit-content;
+      }
+      .change .risk {
+        color: #9f351b;
+        background: #ffe9df;
+      }
+      .change small {
+        color: #485f5b;
+      }
+      .change strong {
+        font-size: 13px;
+        letter-spacing: 0;
+        color: #8e3014;
+      }
+      .help {
+        font-size: 13px;
+        padding: 0 18px 17px;
+      }
+      footer {
+        font-size: 13px;
+        padding: 25px 0 40px;
+        color: #49635d;
+      }
+      #state {
+        font-size: 13px;
+        color: #365849;
+      }
+      #count {
+        font-size: 13px;
+        margin: 2px 0 0;
+      }
+      #notice {
+        margin-left: auto;
+        color: #49635d;
+        font-size: 13px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 760px) {
+        .inputs {
+          grid-template-columns: 1fr;
+          gap: 12px;
+        }
+        textarea {
+          height: 155px;
+          font-size: 13px;
+        }
+        .intro {
+          margin: 22px 0 18px;
+        }
+        .intro p {
+          font-size: 15px;
+        }
+        .change {
+          grid-template-columns: 1fr 1fr;
+          gap: 9px;
+        }
+        .change code {
+          grid-column: 1/-1;
+          grid-row: 1;
+        }
+        .change strong {
+          grid-column: 1/-1;
+        }
+        button {
+          padding: 10px;
+        }
+        header {
+          padding: 13px 0;
+        }
+        #notice {
+          margin: 0;
+          width: 100%;
+        }
+        #run {
+          padding: 12px;
+        }
+        nav {
+          gap: 6px;
+        }
+        #state {
+          width: 100%;
+        }
+        strong {
+          font-size: 20px;
+        }
+        header a {
+          font-size: 13px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong
+        ><svg aria-hidden="true" width="35" height="35" viewBox="0 0 36 36">
+          <rect width="36" height="36" rx="9" fill="#154437" />
+          <path
+            stroke="#aafaad"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="2.5"
+            fill="none"
+            d="M8 11h12l-4-4m4 4-4 4m12 10H16l4-4m-4 4 4 4M8 17v7m20-12v7"
+          /></svg
+        >PayloadShift</strong
+      ><a
+        href="https://github.com/Aakashpro50/Aakashpro50.github.io/tree/main/payloadshift"
+        rel="noreferrer"
+        >GitHub source</a
+      >
+    </header>
+    <main>
+      <div class="intro">
+        <h1>What changed in your webhook?</h1>
+        <p>
+          Compare JSON structure, ignore value changes and check which n8n
+          mappings need a second look.
+        </p>
+      </div>
+      <div class="inputs">
+        <section>
+          <label for="old"
+            >Before
+            <button data-target="old" aria-label="Load before JSON">
+              Load file
+            </button></label
+          ><textarea
+            id="old"
+            spellcheck="false"
+            placeholder="Paste the last working payload"
+          ></textarea>
+        </section>
+        <section>
+          <label for="next"
+            >After
+            <button data-target="next" aria-label="Load after JSON">
+              Load file
+            </button></label
+          ><textarea
+            id="next"
+            spellcheck="false"
+            placeholder="Paste the new payload"
+          ></textarea>
+        </section>
+      </div>
+      <input type="file" id="file" accept=".json,application/json" hidden />
+      <details open>
+        <summary>Check n8n expressions (optional)</summary>
+        <textarea
+          id="expr"
+          aria-label="n8n expressions"
+          spellcheck="false"
+          placeholder="Paste direct $json paths"
+        ></textarea>
+      </details>
+      <nav>
+        <button id="run">Compare JSON</button><button id="swap">Swap</button
+        ><button id="sample">Example</button><button id="clear">Clear</button
+        ><span id="notice">Local only · 1 MiB per sample</span>
+      </nav>
+      <div id="error" role="alert"></div>
+      <section id="output" hidden>
+        <div class="row">
+          <div aria-live="polite">
+            <h2 id="title"></h2>
+            <p id="count"></p>
+          </div>
+          <button id="save">Download Markdown</button>
+        </div>
+        <div id="rows"></div>
+        <p class="help">
+          Reports include field names and types. Review before sharing. Array
+          indexes are grouped as [*]. Reference matches are hints for literal
+          $json paths, not execution results.
+        </p>
+      </section>
+      <div id="state" role="status"></div>
+    </main>
+    <footer>
+      <a href="../n8n-flowbrief/">Document a workflow with FlowBrief</a
+      ><span
+        >Built by <a href="https://github.com/Aakashpro50">Akash Das</a></span
+      >
+    </footer>
+    <script type="module">
+      // Paths are token arrays. A null token represents every item in an array.
+const key = JSON.stringify;
+const label = (path) =>
+  "$" +
+  path
+    .map((k) =>
+      k === null
+        ? "[*]"
+        : /^[A-Za-z_$][\w$]*$/.test(k)
+          ? "." + k
+          : "[" + JSON.stringify(k) + "]",
+    )
+    .join("");
+function parse(text) {
+  if (new TextEncoder().encode(text).length > 1048576)
+    throw Error("Use a JSON sample up to 1 MiB.");
+  try {
+    return JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    throw Error("Invalid JSON. Check commas, quotes and brackets.");
+  }
+}
+function shape(value) {
+  const map = new Map();
+  let count = 0;
+  function walk(v, path) {
+    if (++count > 50000 || path.length > 48 || map.size > 5000)
+      throw Error("Sample too complex. Use fewer fields or items.");
+    const type = v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
+    const k = key(path);
+    if (k.length > 1024) throw Error("Field path too long.");
+    const row = map.get(k) ?? { path, types: new Set(), count: 0, objects: 0 };
+    row.types.add(type);
+    row.count++;
+    map.set(k, row);
+    if (type === "object") {
+      row.objects++;
+      for (const [name, child] of Object.entries(v))
+        walk(child, [...path, name]);
+    } else if (type === "array")
+      for (const item of v) walk(item, [...path, null]);
+  }
+  walk(value, []);
+  return map;
+}
+// Only direct literal $json paths. Never evaluate supplied expressions.
+function references(source) {
+  if (source.length > 50000)
+    throw Error("Paste up to 50,000 characters of expressions.");
+  const refs = [];
+  const step =
+    /(?:\?\.|\.)([a-zA-Z_$][\w$]*)|(?:\?\.)?\[(?:(\d+)|"([^"\\]*)"|'([^'\\]*)')\]/y;
+  for (const match of source.matchAll(/\$json\b/g)) {
+    step.lastIndex = match.index + 5;
+    const path = [];
+    let m;
+    while ((m = step.exec(source))) path.push(m[1] ?? m[3] ?? m[4] ?? null);
+    if (path.length) refs.push(path);
+    if (refs.length > 300) throw Error("Use at most 300 references.");
+  }
+  return refs;
+}
+function compare(before, after, expressions = "") {
+  const a = shape(before),
+    b = shape(after),
+    refs = references(expressions);
+  const changes = [],
+    skipped = new Set();
+  const types = (row) => (row ? [...row.types].sort().join(" | ") : "—");
+  const optional = (map, row) =>
+    row.path.length &&
+    row.path.at(-1) !== null &&
+    row.count < map.get(key(row.path.slice(0, -1))).objects;
+  const entries = [...new Set([...a.keys(), ...b.keys()])].sort(
+    (x, y) => x.length - y.length,
+  );
+  for (const k of entries) {
+    const old = a.get(k),
+      now = b.get(k),
+      path = (old || now).path;
+    const parent = key(path.slice(0, -1));
+    if (path.length && skipped.has(parent)) {
+      skipped.add(k);
+      continue;
+    }
+    let kind;
+    if (!old || !now) {
+      skipped.add(k);
+      kind =
+        path.at(-1) === null
+          ? "Array evidence"
+          : !old
+            ? "Added"
+            : optional(a, old)
+              ? "Optional absent"
+              : "Missing";
+    } else if (types(old) !== types(now)) {
+      kind = "Type change";
+      if (
+        ![...old.types].some(
+          (t) => now.types.has(t) && ["array", "object"].includes(t),
+        )
+      )
+        skipped.add(k);
+    } else if (optional(a, old) !== optional(b, now))
+      kind = optional(b, now) ? "Now optional" : "Now consistent";
+    if (!kind) continue;
+    const risk = ["Missing", "Type change", "Now optional"].includes(kind);
+    const hits = refs.filter((ref) =>
+      path.every((part, i) => ref[i] === part),
+    ).length;
+    changes.push({
+      kind,
+      path: label(path),
+      before: types(old),
+      after: types(now),
+      risk,
+      hits,
+    });
+  }
+  return changes.sort(
+    (x, y) =>
+      Number(y.risk) - Number(x.risk) ||
+      y.hits - x.hits ||
+      x.path.localeCompare(y.path, "en"),
+  );
+}
+function report(changes) {
+  const safe = (s) =>
+    s.replace(
+      /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069`]/g,
+      (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+    );
+  return [
+    "# PayloadShift review",
+    "",
+    changes.filter((c) => c.risk).length +
+      " potential breaks across " +
+      changes.length +
+      " changes.",
+    "",
+    ...changes.map(
+      (c) =>
+        "- [" +
+        (c.risk ? "Review" : "Info") +
+        "] " +
+        c.kind +
+        " at `" +
+        safe(c.path) +
+        "` (" +
+        c.before +
+        " → " +
+        c.after +
+        "). Matching references: " +
+        c.hits,
+    ),
+    "",
+    "Sample comparison only. Field names are included. Review before sharing.",
+    "",
+  ].join("\n");
+}
+
+      const demo=[{"body":{"customer":{"email":"demo@example.org"},"total":42,"items":[{"sku":"A"},{"sku":"B"}]}},{"body":{"customer":{"contact":"demo@example.org"},"total":"42","items":[{"sku":"A"},{}]}},"{{ $json.body.customer.email }}"];
+      const get = (id) => document.getElementById(id);
+      const old = get("old"),
+        next = get("next"),
+        expr = get("expr");
+      let rows = [],
+        revision = 0,
+        target;
+      function invalidate() {
+        revision++;
+        get("output").hidden = true;
+        get("error").textContent = "";
+        get("rows").replaceChildren();
+        get("state").textContent = "Inputs changed. Compare again to refresh.";
+        rows = [];
+      }
+      function analyze(example = false) {
+        invalidate();
+        get("state").textContent = "";
+        let stage = "Before";
+        try {
+          const a = parse(old.value);
+          stage = "After";
+          const b = parse(next.value);
+          stage = "Comparison";
+          rows = compare(a, b, expr.value);
+        } catch (e) {
+          get("error").textContent = stage + " — " + e.message;
+          return;
+        }
+        const risks = rows.filter((r) => r.risk).length;
+        get("title").textContent = rows.length
+          ? risks + " potential break" + (risks === 1 ? "" : "s")
+          : "No structural differences detected";
+        get("count").textContent =
+          (example ? "Example · " : "") +
+          rows.length +
+          " changes · " +
+          rows.filter((r) => r.hits).length +
+          " with matching references";
+        const node = (tag, text) => {
+          const n = document.createElement(tag);
+          n.textContent = text;
+          return n;
+        };
+        for (const r of rows.slice(0, 200)) {
+          const div = document.createElement("div");
+          div.className = "change";
+          const badge = node("b", r.kind);
+          if (r.risk) badge.className = "risk";
+          div.append(
+            badge,
+            node("code", r.path),
+            node("small", r.before + " → " + r.after),
+          );
+          if (r.hits)
+            div.append(
+              node("strong", r.hits + " reference" + (r.hits === 1 ? "" : "s")),
+            );
+          get("rows").append(div);
+        }
+        if (rows.length > 200)
+          get("count").textContent += " · Showing 200. Download for all.";
+        get("output").hidden = false;
+      }
+      function sample() {
+        old.value = JSON.stringify(demo[0], null, 2);
+        next.value = JSON.stringify(demo[1], null, 2);
+        expr.value = demo[2];
+        analyze(true);
+      }
+      get("sample").onclick = sample;
+      get("run").onclick = () => analyze();
+      get("clear").onclick = () => {
+        old.value = next.value = expr.value = "";
+        invalidate();
+        get("state").textContent = "Cleared.";
+        old.focus();
+      };
+      get("swap").onclick = () => {
+        [old.value, next.value] = [next.value, old.value];
+        analyze();
+      };
+      for (const t of [old, next, expr]) t.oninput = invalidate;
+      for (const b of document.querySelectorAll("[data-target]"))
+        b.onclick = () => {
+          target = get(b.dataset.target);
+          get("file").click();
+        };
+      get("file").onchange = async (e) => {
+        const file = e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        const dest = target;
+        invalidate();
+        const ticket = revision;
+        dest.value = "";
+        try {
+          if (file.size > 1048576) throw Error();
+          const text = await file.text();
+          if (ticket === revision) dest.value = text;
+        } catch {
+          if (ticket === revision)
+            get("error").textContent =
+              "Could not read file. Choose a JSON file up to 1 MiB.";
+        }
+      };
+      get("save").onclick = () => {
+        const a = document.createElement("a");
+        a.download = "payloadshift.md";
+        a.href = URL.createObjectURL(
+          new Blob([report(rows)], { type: "text/markdown" }),
+        );
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      };
+      sample();
+    </script>
+  </body>
+</html>
