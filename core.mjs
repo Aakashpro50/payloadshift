@@ -24,7 +24,7 @@ function shape(value) {
   const map = new Map();
   let count = 0;
   function walk(v, path) {
-    if (++count > 50000 || path.length > 48 || map.size > 5000)
+    if (++count > 50000 || path.length > 48)
       throw Error("Sample too complex. Use fewer fields or items.");
     const type = v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
     const k = key(path);
@@ -33,6 +33,7 @@ function shape(value) {
     row.types.add(type);
     row.count++;
     map.set(k, row);
+    if (map.size > 5000) throw Error("Sample too complex. Use fewer fields or items.");
     if (type === "object") {
       row.objects++;
       for (const [name, child] of Object.entries(v))
@@ -60,10 +61,39 @@ function references(source) {
   }
   return refs;
 }
-export function compare(before, after, expressions = "") {
+// Keep names separate from comparison rows so reports only include node positions.
+export function scanWorkflow(workflow) {
+  if (!Array.isArray(workflow?.nodes) || !workflow.nodes.length)
+    throw Error("Choose an n8n workflow JSON with a non-empty nodes array.");
+  if (workflow.nodes.length > 1000) throw Error("Use at most 1,000 nodes.");
+  const refs = [], names = new Map();
+  let inspected = 0;
+  function walk(value, id, depth) {
+    if (++inspected > 50000 || depth > 48)
+      throw Error("Workflow parameters are too complex.");
+    if (typeof value === "string" && value.includes("$json")) {
+      for (const path of references(value)) {
+        if (refs.length >= 300) throw Error("Use at most 300 references.");
+        refs.push({ path, id });
+      }
+    } else if (value && typeof value === "object") {
+      for (const child of Object.values(value)) walk(child, id, depth + 1);
+    }
+  }
+  workflow.nodes.forEach((node, i) => {
+    if (!node || typeof node.type !== "string" || !node.type.trim())
+      throw Error("Invalid node at position " + (i + 1) + ".");
+    if (node.disabled || node.type === "n8n-nodes-base.stickyNote") return;
+    const id = i + 1;
+    names.set(id, typeof node.name === "string" ? node.name : "");
+    walk(node.parameters, id, 0);
+  });
+  return { refs, names };
+}
+export function compare(before, after, expressions = "", workflow = null) {
   const a = shape(before),
     b = shape(after),
-    refs = references(expressions);
+    refs = workflow ? workflow.refs : references(expressions).map(path => ({ path }));
   const changes = [],
     skipped = new Set();
   const types = (row) => (row ? [...row.types].sort().join(" | ") : "—");
@@ -106,16 +136,17 @@ export function compare(before, after, expressions = "") {
       kind = optional(b, now) ? "Now optional" : "Now consistent";
     if (!kind) continue;
     const risk = ["Missing", "Type change", "Now optional"].includes(kind);
-    const hits = refs.filter((ref) =>
+    const matches = refs.filter(({ path: ref }) =>
       path.every((part, i) => ref[i] === part),
-    ).length;
+    );
     changes.push({
       kind,
       path: label(path),
       before: types(old),
       after: types(now),
       risk,
-      hits,
+      hits: matches.length,
+      ...(workflow ? { nodes: [...new Set(matches.map(m => m.id))] } : {}),
     });
   }
   return changes.sort(
@@ -152,9 +183,14 @@ export function report(changes) {
         " → " +
         c.after +
         "). Matching references: " +
-        c.hits,
+        c.hits +
+        (c.nodes?.length ? " · Nodes " + c.nodes.map(id => "#" + id).join(", ") : ""),
     ),
     "",
+    ...(changes.some(c => c.nodes) ? [
+      "Node numbers follow export order, starting at 1. Only direct $json paths in enabled node parameters were checked. Verify each node’s input manually.",
+      "",
+    ] : []),
     "Sample comparison only. Field names are included. Review before sharing.",
     "",
   ].join("\n");
