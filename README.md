@@ -1,6 +1,6 @@
 # PayloadShift
 
-**[Compare two payloads](https://aakashpro50.github.io/payloadshift/)** · [Sample report](examples/review.md) · [MIT](LICENSE)
+**[Open the local app](index.html)** · [Sample report](examples/review.md) · [MIT](LICENSE)
 
 A webhook can return HTTP 200 and still leave your CRM blank. Compare the last working JSON with a new sample, then check which n8n expressions refer to fields that moved or disappeared.
 
@@ -8,9 +8,17 @@ A webhook can return HTTP 200 and still leave your CRM blank. Compare the last w
 
 ## Reproduce the example
 
-Open the browser demo. The old mapping reads `$json.body.customer.email`. The new payload contains `contact` instead. The tool flags the missing email, a change from number to string and a SKU missing from one item. It reports the new contact field separately. Verify what the field means before changing a mapping.
+Open the included index.html in a browser. The old mapping reads `$json.body.customer.email`. The new payload contains `contact` instead. The tool flags the missing email, a change from number to string and a SKU missing from one item. It reports the new contact field separately. Verify what the field means before changing a mapping.
 
-Use **Load file** or paste two JSON samples. Replace the example expression with your own, or clear it. Click **Compare JSON**, then download the Markdown review. No account, API key or server is required. Save [index.html](https://raw.githubusercontent.com/Aakashpro50/Aakashpro50.github.io/main/payloadshift/index.html) to run offline.
+1. Select **Clear** and paste or load two webhook JSON samples.
+2. Choose **Load workflow JSON** and select a single exported n8n workflow. Alternatively, open **Check n8n expressions** and paste direct paths.
+3. Select **Compare JSON**. Review the named steps under each change and download Markdown if needed. No account, API key or server is required.
+
+## What do the node numbers mean?
+
+In the [example workflow](examples/workflow.json), step #2 reads the email and total. Step #3 reads an item SKU. The numbers are the positions in the exported nodes array, starting at 1, including any skipped nodes. The [workflow report](examples/workflow-review.md) uses only those numbers. The browser shows the names locally.
+
+The scanner checks enabled node parameters for literal `$json` paths and skips sticky notes. It never executes expressions or traces connections. Different branches can receive different input, so inspect the actual data at each matched step. A match is a reason to review a mapping. It does not prove a failure. Text in comments can also match. A workflow may contain at most 1,000 nodes, 300 direct references and 50,000 visited parameter values. Each input JSON file is limited to 1 MiB.
 
 ## Use in a build
 
@@ -20,7 +28,13 @@ From this directory with Node.js 22 or newer, run the following against syntheti
 node cli.mjs examples/before.json examples/after.json examples/expressions.txt > review.md
 ```
 
-The example intentionally exits with **1**. Pass only the two JSON paths if you do not use n8n.
+To check the workflow directly, run this command instead.
+
+```sh
+node cli.mjs examples/before.json examples/after.json --workflow examples/workflow.json > workflow-review.md
+```
+
+Both examples intentionally exit with **1**. Pass only the two JSON paths if you do not use n8n.
 
 | Exit | Meaning |
 | --- | --- |
@@ -44,6 +58,6 @@ Processing happens locally. Reports omit scalar values and expression text. **Fi
 
 Run `node --test core.test.mjs`. Edit the comparison in `core.mjs` or the interface in `template.html`, then run `node build.mjs` and commit the rebuilt `index.html`. Include a small failing example in parser changes.
 
-[Report a missed case](https://github.com/Aakashpro50/Aakashpro50.github.io/issues/new?title=PayloadShift%20case) with two invented samples, expected output and actual output. Never paste real customer data.
+[Report a missed case](https://github.com/Aakashpro50/payloadshift/issues/new?title=PayloadShift%20case) with two invented samples, expected output and actual output. Never paste real customer data.
 
-Built by [Akash Das](https://github.com/Aakashpro50). The [MIT license](LICENSE) applies to the contents of this folder only. For workflow handovers, see [FlowBrief](../n8n-flowbrief/).
+Built by [Akash Das](https://github.com/Aakashpro50). The [MIT license](LICENSE) applies to the contents of this folder only. For workflow handovers, see [FlowBrief](https://github.com/Aakashpro50/flowbrief).

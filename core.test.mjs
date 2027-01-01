@@ -60,3 +60,62 @@ for (const [arg, status] of [
     );
     assert.equal(result.status, status);
   });
+
+import { scanWorkflow } from "./core.mjs";
+const makeNode = (parameters, extra = {}) => ({
+  type: "n8n-nodes-base.set", name: "HiddenName", parameters, ...extra
+});
+const scan = (...nodes) => scanWorkflow({ nodes });
+const check = (...nodes) => compare({ a: 1 }, {}, "", scan(...nodes))[0];
+
+test("repeated nested matches count separately but group by node", () => {
+  const row = check(makeNode({ x: ["={{ $json.a }}", { y: "$json['a']" }] }),
+    makeNode({ z: "$json?.a" }));
+  assert.equal(row.hits, 3);
+  assert.deepEqual(row.nodes, [1, 2]);
+});
+test("skip disabled nodes and notes while retaining original positions", () => {
+  const values = { key: "$json.a" };
+  assert.deepEqual(check(makeNode(values, { disabled: true }),
+    makeNode(values, { type: "n8n-nodes-base.stickyNote" }), makeNode(values)).nodes, [3]);
+});
+test("credentials and pinned data never contribute references", () => {
+  const data = { key: "$json.a" };
+  assert.equal(scanWorkflow({ nodes: [makeNode({}, { credentials: data, name: "$json.a" })],
+    pinData: data }).refs.length, 0);
+});
+test("workflow report omits names, expressions and values", () => {
+  const md = report([check(makeNode({ v: "={{ $json.a + 'PRIVATE' }}" }))]);
+  assert.match(md, /#1/);
+  assert.doesNotMatch(md, /HiddenName|PRIVATE|\$json\.a/);
+});
+test("workflow matches remain isolated from manual input", () => {
+  const row = compare({ a: 1 }, {}, "$json.a", scan(makeNode({})))[0];
+  assert.equal(row.hits, 0);
+});
+test("reject malformed or empty workflow", () => {
+  for (const item of [null, {}, {nodes: []}, {nodes: [null]}, {nodes: [{}]}])
+    assert.throws(() => scanWorkflow(item), /node/);
+});
+test("cap node count", () => assert.throws(
+  () => scanWorkflow({nodes: Array(1001).fill(makeNode({}))}), /1,000/));
+test("cap references across all nodes", () => assert.throws(
+  () => scan(makeNode({v:"$json.a ".repeat(300)}),makeNode({v:"$json.b"})), /300/));
+test("path limit applies to final entry", () => {
+  const data = Object.fromEntries(Array.from({length:4999}, (_,i)=>[i,i]));
+  assert.doesNotThrow(()=>compare(data, data));
+  assert.throws(()=>compare({...data, extra:0},{}), /complex/);
+});
+for (const [file, status] of [["workflow.json",1], ["before.json",2], ["",2]]) {
+  test("CLI --workflow " + (file || "missing argument"), () => {
+    const result = spawnSync(process.execPath,
+      ["cli.mjs","examples/before.json","examples/after.json","--workflow",
+       ...(file ? ["examples/"+file] : [])],
+      {cwd: fileURLToPath(new URL(".", import.meta.url)),encoding:"utf8"});
+    assert.equal(result.status,status);
+    if (status===1) {
+      assert.match(result.stdout, /#2/);
+      assert.doesNotMatch(result.stdout,/Prepare CRM record/);
+    } else assert.equal(result.stdout, "");
+  });
+}

@@ -1,0 +1,49 @@
+{
+  "name": "Order intake demo",
+  "nodes": [
+    {
+      "name": "Order webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "parameters": {"httpMethod": "POST", "path": "demo-order"}
+    },
+    {
+      "name": "Prepare CRM record",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [260, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"name": "email", "value": "={{ $json.body.customer.email }}", "type": "string"},
+            {"name": "total", "value": "={{ $json.body.total }}", "type": "number"}
+          ]
+        }
+      }
+    },
+    {
+      "name": "Read first SKU",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [260, 180],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {"name": "sku", "value": "={{ $json.body.items[0].sku }}", "type": "string"}
+          ]
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Order webhook": {
+      "main": [[
+        {"node": "Prepare CRM record", "type": "main", "index": 0},
+        {"node": "Read first SKU", "type": "main", "index": 0}
+      ]]
+    }
+  },
+  "active": false,
+  "settings": {}
+}

@@ -228,7 +228,29 @@
       [hidden] {
         display: none !important;
       }
+      .workflow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        border: 1px solid #c5dbd0;
+        background: #eaf3eb;
+        padding: 13px 15px;
+        margin: 14px 0;
+        border-radius: 12px;
+      }
+      .workflow div { flex: 1 1 235px; }
+      .workflow p { margin: 2px 0 0; font-size: 13px; }
+      #detach { background: transparent; }
+      .change .nodes {
+        grid-column: 2 / -1;
+        font-size: 13px;
+        color: #19533f;
+        margin: 0;
+      }
       @media (max-width: 760px) {
+        .change .nodes { grid-column: 1 / -1; }
+        .workflow { gap: 8px; }
         .inputs {
           grid-template-columns: 1fr;
           gap: 12px;
@@ -297,9 +319,9 @@
           /></svg
         >PayloadShift</strong
       ><a
-        href="https://github.com/Aakashpro50/Aakashpro50.github.io/tree/main/payloadshift"
+        href="https://github.com/Aakashpro50/payloadshift"
         rel="noreferrer"
-        >GitHub source</a
+        >GitHub project</a
       >
     </header>
     <main>
@@ -337,7 +359,16 @@
         </section>
       </div>
       <input type="file" id="file" accept=".json,application/json" hidden />
-      <details open>
+      <div class="workflow">
+        <div>
+          <b id="workflowTitle">Check an n8n workflow</b>
+          <p id="workflowInfo" role="status"></p>
+        </div>
+        <button id="attach">Load workflow JSON</button>
+        <button id="detach" hidden>Remove</button>
+      </div>
+      <input type="file" id="workflowFile" accept=".json,application/json" hidden />
+      <details id="manual">
         <summary>Check n8n expressions (optional)</summary>
         <textarea
           id="expr"
@@ -364,13 +395,13 @@
         <p class="help">
           Reports include field names and types. Review before sharing. Array
           indexes are grouped as [*]. Reference matches are hints for literal
-          $json paths, not execution results.
+          $json paths. Check each node’s actual input. Node numbers follow file order, starting at 1.
         </p>
       </section>
       <div id="state" role="status"></div>
     </main>
     <footer>
-      <a href="../n8n-flowbrief/">Document a workflow with FlowBrief</a
+      <a href="https://aakashpro50.github.io/n8n-flowbrief/">Document a workflow with FlowBrief</a
       ><span
         >Built by <a href="https://github.com/Aakashpro50">Akash Das</a></span
       >
@@ -402,7 +433,7 @@ function shape(value) {
   const map = new Map();
   let count = 0;
   function walk(v, path) {
-    if (++count > 50000 || path.length > 48 || map.size > 5000)
+    if (++count > 50000 || path.length > 48)
       throw Error("Sample too complex. Use fewer fields or items.");
     const type = v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
     const k = key(path);
@@ -411,6 +442,7 @@ function shape(value) {
     row.types.add(type);
     row.count++;
     map.set(k, row);
+    if (map.size > 5000) throw Error("Sample too complex. Use fewer fields or items.");
     if (type === "object") {
       row.objects++;
       for (const [name, child] of Object.entries(v))
@@ -438,10 +470,39 @@ function references(source) {
   }
   return refs;
 }
-function compare(before, after, expressions = "") {
+// Keep names separate from comparison rows so reports only include node positions.
+function scanWorkflow(workflow) {
+  if (!Array.isArray(workflow?.nodes) || !workflow.nodes.length)
+    throw Error("Choose an n8n workflow JSON with a non-empty nodes array.");
+  if (workflow.nodes.length > 1000) throw Error("Use at most 1,000 nodes.");
+  const refs = [], names = new Map();
+  let inspected = 0;
+  function walk(value, id, depth) {
+    if (++inspected > 50000 || depth > 48)
+      throw Error("Workflow parameters are too complex.");
+    if (typeof value === "string" && value.includes("$json")) {
+      for (const path of references(value)) {
+        if (refs.length >= 300) throw Error("Use at most 300 references.");
+        refs.push({ path, id });
+      }
+    } else if (value && typeof value === "object") {
+      for (const child of Object.values(value)) walk(child, id, depth + 1);
+    }
+  }
+  workflow.nodes.forEach((node, i) => {
+    if (!node || typeof node.type !== "string" || !node.type.trim())
+      throw Error("Invalid node at position " + (i + 1) + ".");
+    if (node.disabled || node.type === "n8n-nodes-base.stickyNote") return;
+    const id = i + 1;
+    names.set(id, typeof node.name === "string" ? node.name : "");
+    walk(node.parameters, id, 0);
+  });
+  return { refs, names };
+}
+function compare(before, after, expressions = "", workflow = null) {
   const a = shape(before),
     b = shape(after),
-    refs = references(expressions);
+    refs = workflow ? workflow.refs : references(expressions).map(path => ({ path }));
   const changes = [],
     skipped = new Set();
   const types = (row) => (row ? [...row.types].sort().join(" | ") : "—");
@@ -484,16 +545,17 @@ function compare(before, after, expressions = "") {
       kind = optional(b, now) ? "Now optional" : "Now consistent";
     if (!kind) continue;
     const risk = ["Missing", "Type change", "Now optional"].includes(kind);
-    const hits = refs.filter((ref) =>
+    const matches = refs.filter(({ path: ref }) =>
       path.every((part, i) => ref[i] === part),
-    ).length;
+    );
     changes.push({
       kind,
       path: label(path),
       before: types(old),
       after: types(now),
       risk,
-      hits,
+      hits: matches.length,
+      ...(workflow ? { nodes: [...new Set(matches.map(m => m.id))] } : {}),
     });
   }
   return changes.sort(
@@ -530,15 +592,20 @@ function report(changes) {
         " → " +
         c.after +
         "). Matching references: " +
-        c.hits,
+        c.hits +
+        (c.nodes?.length ? " · Nodes " + c.nodes.map(id => "#" + id).join(", ") : ""),
     ),
     "",
+    ...(changes.some(c => c.nodes) ? [
+      "Node numbers follow export order, starting at 1. Only direct $json paths in enabled node parameters were checked. Verify each node’s input manually.",
+      "",
+    ] : []),
     "Sample comparison only. Field names are included. Review before sharing.",
     "",
   ].join("\n");
 }
 
-      const demo=[{"body":{"customer":{"email":"demo@example.org"},"total":42,"items":[{"sku":"A"},{"sku":"B"}]}},{"body":{"customer":{"contact":"demo@example.org"},"total":"42","items":[{"sku":"A"},{}]}},"{{ $json.body.customer.email }}"];
+      const demo=[{"body":{"customer":{"email":"demo@example.org"},"total":42,"items":[{"sku":"A"},{"sku":"B"}]}},{"body":{"customer":{"contact":"demo@example.org"},"total":"42","items":[{"sku":"A"},{}]}},{"name":"Order intake demo","nodes":[{"name":"Order webhook","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"parameters":{"httpMethod":"POST","path":"demo-order"}},{"name":"Prepare CRM record","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[260,0],"parameters":{"assignments":{"assignments":[{"name":"email","value":"={{ $json.body.customer.email }}","type":"string"},{"name":"total","value":"={{ $json.body.total }}","type":"number"}]}}},{"name":"Read first SKU","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[260,180],"parameters":{"assignments":{"assignments":[{"name":"sku","value":"={{ $json.body.items[0].sku }}","type":"string"}]}}}],"connections":{"Order webhook":{"main":[[{"node":"Prepare CRM record","type":"main","index":0},{"node":"Read first SKU","type":"main","index":0}]]}},"active":false,"settings":{}}];
       const get = (id) => document.getElementById(id);
       const old = get("old"),
         next = get("next"),
@@ -546,6 +613,21 @@ function report(changes) {
       let rows = [],
         revision = 0,
         target;
+      let workflow = null, exampleWorkflow = false;
+      function setWorkflow(scan, example = false) {
+        workflow = scan;
+        exampleWorkflow = example;
+        get("detach").hidden = !scan;
+        get("manual").hidden = !!scan;
+        get("workflowTitle").textContent = scan
+          ? (example ? "Example workflow" : "Workflow loaded")
+          : "Check an n8n workflow";
+        get("workflowInfo").textContent = scan
+          ? scan.names.size + " enabled nodes · " + scan.refs.length +
+            " direct $json references. Names stay on this screen."
+          : "Optional · Find matching steps in an exported workflow.";
+        get("attach").textContent = scan && !example ? "Replace workflow" : "Load workflow JSON";
+      }
       function invalidate() {
         revision++;
         get("output").hidden = true;
@@ -563,7 +645,7 @@ function report(changes) {
           stage = "After";
           const b = parse(next.value);
           stage = "Comparison";
-          rows = compare(a, b, expr.value);
+          rows = compare(a, b, expr.value, workflow);
         } catch (e) {
           get("error").textContent = stage + " — " + e.message;
           return;
@@ -597,6 +679,15 @@ function report(changes) {
             div.append(
               node("strong", r.hits + " reference" + (r.hits === 1 ? "" : "s")),
             );
+          if (r.nodes?.length) {
+            const line = node("p", "Check ");
+            line.className = "nodes";
+            r.nodes.forEach((id, i) => {
+              if (i) line.append(" · ");
+              line.append(node("bdi", "#" + id + " " + workflow.names.get(id)));
+            });
+            div.append(line);
+          }
           get("rows").append(div);
         }
         if (rows.length > 200)
@@ -606,12 +697,39 @@ function report(changes) {
       function sample() {
         old.value = JSON.stringify(demo[0], null, 2);
         next.value = JSON.stringify(demo[1], null, 2);
-        expr.value = demo[2];
+        expr.value = "";
+        setWorkflow(scanWorkflow(demo[2]), true);
         analyze(true);
       }
+      get("attach").onclick = () => get("workflowFile").click();
+      get("detach").onclick = () => {
+        setWorkflow(null);
+        invalidate();
+        if (old.value.trim() && next.value.trim()) analyze();
+      };
+      get("workflowFile").onchange = async (e) => {
+        const file = e.target.files[0];
+        e.target.value = "";
+        if (!file) return;
+        invalidate();
+        const ticket = revision;
+        try {
+          if (file.size > 1048576) throw Error("Use a workflow up to 1 MiB.");
+          const text = await file.text();
+          if (ticket !== revision) return;
+          const scan = scanWorkflow(parse(text));
+          setWorkflow(scan);
+          if (old.value.trim() && next.value.trim()) analyze();
+        } catch (error) {
+          if (ticket !== revision) return;
+          setWorkflow(null);
+          get("error").textContent = "Workflow — " + error.message;
+        }
+      };
       get("sample").onclick = sample;
       get("run").onclick = () => analyze();
       get("clear").onclick = () => {
+        setWorkflow(null);
         old.value = next.value = expr.value = "";
         invalidate();
         get("state").textContent = "Cleared.";
@@ -621,7 +739,14 @@ function report(changes) {
         [old.value, next.value] = [next.value, old.value];
         analyze();
       };
-      for (const t of [old, next, expr]) t.oninput = invalidate;
+      function editPayload() {
+        if (exampleWorkflow) {
+          setWorkflow(null);
+        }
+        invalidate();
+      }
+      old.oninput = next.oninput = editPayload;
+      expr.oninput = invalidate;
       for (const b of document.querySelectorAll("[data-target]"))
         b.onclick = () => {
           target = get(b.dataset.target);
@@ -632,7 +757,7 @@ function report(changes) {
         e.target.value = "";
         if (!file) return;
         const dest = target;
-        invalidate();
+        editPayload();
         const ticket = revision;
         dest.value = "";
         try {
